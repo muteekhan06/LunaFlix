@@ -1,0 +1,449 @@
+openapi: 3.0.0
+info:
+  title: LunaFlix API
+  version: 0.1.0
+  description: |
+    LunaFlix API provides endpoints for streaming movie metadata, video streams, and watchlist management.
+    
+    ## Features
+    - **Multi-source fallback**: Automatically falls back to alternative data sources
+    - **Rate limiting**: Built-in circuit breaker and cooldown protection
+    - **Zero cost**: Uses only free APIs
+    - **DMCA compliant**: No content hosting
+    
+    ## Authentication
+    Some endpoints require authentication via Supabase session cookie.
+    
+  contact:
+    name: LunaFlix Support
+    url: https://github.com/yourusername/lunaflix
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: http://localhost:3000
+    description: Local development
+  - url: https://lunaflix.vercel.app
+    description: Production
+
+tags:
+  - name: Metadata
+    description: Movie and TV show metadata
+  - name: Streaming
+    description: Video stream discovery
+  - name: Watchlist
+    description: User watchlist management
+  - name: Subtitles
+    description: Subtitle fetching
+  - name: Health
+    description: System health checks
+  - name: Authentication
+    description: User authentication
+
+paths:
+  /api/metadata:
+    get:
+      summary: Get movie or TV show metadata
+      description: |
+        Fetches metadata from TMDB, with automatic fallback to OMDb and TVmaze.
+        Uses circuit breaker pattern to prevent hammering failed APIs.
+      tags:
+        - Metadata
+      parameters:
+        - name: type
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [movie, tv]
+          description: Type of content
+        - name: id
+          in: query
+          required: true
+          schema:
+            type: string
+          description: TMDB ID of the movie or show
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  title:
+                    type: string
+                  overview:
+                    type: string
+                  poster_path:
+                    type: string
+                  backdrop_path:
+                    type: string
+                  release_date:
+                    type: string
+                  vote_average:
+                    type: number
+                  genres:
+                    type: array
+                    items:
+                      type: object
+                  provider:
+                    type: string
+                    enum: [TMDB, OMDb, TVmaze]
+              example:
+                id: "603"
+                title: "The Matrix"
+                overview: "Set in the 22nd century..."
+                poster_path: "/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg"
+                backdrop_path: "/fNG7i7RqMErkcqhohV2a6cV1Ehy.jpg"
+                release_date: "1999-03-30"
+                vote_average: 8.2
+                provider: "TMDB"
+        '502':
+          description: All data sources failed or are in cooldown
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+              example:
+                error: "All sources failed or in cooldown"
+
+  /api/stream:
+    get:
+      summary: Discover video streams
+      description: |
+        Searches for playable video streams from Internet Archive and YouTube.
+        Returns list of available streams with quality information.
+      tags:
+        - Streaming
+      parameters:
+        - name: title
+          in: query
+          required: true
+          schema:
+            type: string
+          description: Movie or show title to search for
+      responses:
+        '200':
+          description: List of available streams
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  streams:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        source:
+                          type: string
+                          enum: [InternetArchive, YouTube]
+                        url:
+                          type: string
+                          description: Stream URL or YouTube video ID
+                        quality:
+                          type: string
+                          description: Video quality if available
+              example:
+                streams:
+                  - source: "InternetArchive"
+                    url: "https://archive.org/download/example/video.mp4"
+                    quality: "720p"
+                  - source: "YouTube"
+                    url: "dQw4w9WgXcQ"
+                    quality: "HD"
+        '502':
+          description: No streams found
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  streams:
+                    type: array
+                    items: {}
+              example:
+                streams: []
+
+  /api/subtitles:
+    get:
+      summary: Get subtitles for a movie or show
+      description: |
+        Fetches subtitle files from OpenSubtitles API.
+        Requires OpenSubtitles API key to be configured.
+      tags:
+        - Subtitles
+      parameters:
+        - name: imdb_id
+          in: query
+          required: true
+          schema:
+            type: string
+          description: IMDb ID (e.g., tt0133093)
+        - name: language
+          in: query
+          required: false
+          schema:
+            type: string
+            default: en
+          description: Subtitle language code
+      responses:
+        '200':
+          description: Subtitle file or download link
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  subtitles:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        url:
+                          type: string
+                        language:
+                          type: string
+                        format:
+                          type: string
+        '404':
+          description: No subtitles found
+        '502':
+          description: OpenSubtitles API unavailable
+
+  /api/watchlist:
+    get:
+      summary: Get user's watchlist
+      description: |
+        Returns all items in the authenticated user's watchlist.
+        Falls back to in-memory storage if Supabase is unavailable.
+      tags:
+        - Watchlist
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Watchlist items
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  watchlist:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        user_id:
+                          type: string
+                        movie_id:
+                          type: string
+                        created_at:
+                          type: string
+                          format: date-time
+        '401':
+          description: Not authenticated
+
+    post:
+      summary: Add item to watchlist
+      description: Add a movie or show to the user's watchlist
+      tags:
+        - Watchlist
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                movie_id:
+                  type: string
+                  description: TMDB ID of the movie/show
+              required:
+                - movie_id
+      responses:
+        '200':
+          description: Item added successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+        '401':
+          description: Not authenticated
+
+    delete:
+      summary: Remove item from watchlist
+      description: Remove a movie or show from the user's watchlist
+      tags:
+        - Watchlist
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                movie_id:
+                  type: string
+              required:
+                - movie_id
+      responses:
+        '200':
+          description: Item removed successfully
+        '401':
+          description: Not authenticated
+
+  /api/health:
+    get:
+      summary: Health check
+      description: Returns system health status and uptime
+      tags:
+        - Health
+      responses:
+        '200':
+          description: System is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  timestamp:
+                    type: string
+                    format: date-time
+                  uptime:
+                    type: number
+                    description: Server uptime in seconds
+              example:
+                status: "ok"
+                timestamp: "2025-10-28T12:00:00Z"
+                uptime: 3600
+
+  /api/auth/callback:
+    post:
+      summary: Set authentication session
+      description: |
+        Called by OAuth providers to set session cookie.
+        Accepts access token and sets HttpOnly secure cookie.
+      tags:
+        - Authentication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                access_token:
+                  type: string
+              required:
+                - access_token
+      responses:
+        '200':
+          description: Session set successfully
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+              description: Session cookie (HttpOnly, Secure)
+    
+    get:
+      summary: Get current session
+      description: Returns the current user's access token from cookie
+      tags:
+        - Authentication
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Session token
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access_token:
+                    type: string
+        '401':
+          description: Not authenticated
+
+  /api/auth/logout:
+    post:
+      summary: Logout user
+      description: Clears the session cookie
+      tags:
+        - Authentication
+      responses:
+        '200':
+          description: Logged out successfully
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+              description: Expired session cookie
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: session
+      description: Supabase session token stored in HttpOnly cookie
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+
+  responses:
+    UnauthorizedError:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: "Unauthorized"
+            message: "Please log in to access this resource"
+    
+    RateLimitError:
+      description: Rate limit exceeded
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: "Rate Limit Exceeded"
+            message: "Please try again in 60 seconds"
+
+    ServerError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
