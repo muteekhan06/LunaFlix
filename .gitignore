@@ -1,0 +1,13 @@
+node_modules/
+.next/
+.env
+.env.local
+dist/
+build/
+coverage/
+flutter/.dart_tool/
+flutter/build/
+**/*.log
+*.lock
+/.idea
+.vscode

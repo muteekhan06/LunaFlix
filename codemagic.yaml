@@ -1,0 +1,11 @@
+workflows:
+  lunaflix-flutter:
+    name: Flutter Build
+    environment:
+      flutter: stable
+    scripts:
+      - flutter pub get
+      - flutter test
+      - flutter build apk --release
+    artifacts:
+      - build/app/outputs/flutter-apk/*.apk
